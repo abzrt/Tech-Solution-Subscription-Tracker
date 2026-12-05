@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique
+  description    String?
+  clientName     String?
+  repoOwner      String?
+  repoName       String?
+  repoUrl        String?
+  isPrivate      Boolean  @default(false)
+  defaultBranch  String   @default("main")
+  language       String?
+  stars          Int      @default(0)
+  openIssues     Int      @default(0)
+  lastCommitAt   DateTime?
+  productionUrl  String?
+  status         String   @default("ACTIVE") // ACTIVE | MAINTENANCE | PAUSED | ARCHIVED
+  ingestApiKey   String   @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  healthChecks      HealthCheckLog[]
+  usageMetrics      UsageMetric[]
+  subscriptions     SubscriptionPlan[]
+  billingStatements BillingStatement[]
+
+  @@index([status])
+  @@index([repoOwner, repoName])
+}
+
+model HealthCheckLog {
+  id             String   @id @default(cuid())
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status         String   // UP | DEGRADED | DOWN
+  httpStatusCode Int?
+  responseTimeMs Int
+  errorMessage   String?
+  checkedAt      DateTime @default(now())
+
+  @@index([projectId, checkedAt])
+  @@index([checkedAt])
+}
+
+model UsageMetric {
+  id         String   @id @default(cuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  metricType String   // API_CALLS | ACTIVE_USERS | STORAGE_GB | TRANSACTIONS | BANDWIDTH_GB
+  quantity   Float
+  metadata   String?  // JSON string for extra details
+  recordedAt DateTime @default(now())
+
+  @@index([projectId, recordedAt])
+  @@index([projectId, metricType, recordedAt])
+}
+
+model SubscriptionPlan {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  planName      String
+  clientName    String
+  billingModel  String   // FIXED | USAGE_BASED | TIERED_OVERAGE
+  billingCycle  String   @default("MONTHLY") // MONTHLY | YEARLY
+  currency      String   @default("IDR") // IDR | USD
+  baseFee       Float    @default(0)
+  unitRate      Float    @default(0)
+  includedUnits Float    @default(0)
+  overageRate   Float    @default(0)
+  metricType    String   @default("API_CALLS")
+  isActive      Boolean  @default(true)
+  startDate     DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  statements BillingStatement[]
+
+  @@index([projectId])
+  @@index([isActive])
+}
+
+model BillingStatement {
+  id             String           @id @default(cuid())
+  subscriptionId String
+  subscription   SubscriptionPlan @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  periodStart    DateTime
+  periodEnd      DateTime
+  periodLabel    String           // e.g. "2026-12"
+  usageTotal     Float            @default(0)
+  baseAmount     Float            @default(0)
+  usageAmount    Float            @default(0)
+  overageAmount  Float            @default(0)
+  totalAmount    Float            @default(0)
+  currency       String           @default("IDR")
+  status         String           @default("DRAFT") // DRAFT | SENT | PAID
+  notes          String?
+  issuedAt       DateTime         @default(now())
+  paidAt         DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([projectId])
+  @@index([subscriptionId, periodLabel])
+  @@index([status])
+}
+
+model AppSettings {
+  id                   String   @id @default("default")
+  githubUsername       String   @default("")
+  defaultCurrency      String   @default("IDR") // IDR | USD
+  usdToIdrRate         Float    @default(16200)
+  latencyThresholdMs   Int      @default(800)
+  updatedAt            DateTime @updatedAt
+}
